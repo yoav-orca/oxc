@@ -1,0 +1,23 @@
+---
+source: crates/oxc_linter/src/tester.rs
+---
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:6]
+ 1 │ <div>Hello World</div>
+   ·      ───────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:4]
+ 1 │ <p>Please enter your name</p>
+   ·    ──────────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:28]
+ 1 │ <div className='container'>content</div>
+   ·                            ───────
+   ╰────
+  help: Replace literal string with internationalization function

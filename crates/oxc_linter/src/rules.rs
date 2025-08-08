@@ -110,6 +110,7 @@ mod eslint {
     pub mod no_iterator;
     pub mod no_label_var;
     pub mod no_labels;
+    pub mod no_literal_string;
     pub mod no_lone_blocks;
     pub mod no_lonely_if;
     pub mod no_loss_of_precision;
@@ -604,6 +605,7 @@ oxc_macros::declare_all_lint_rules! {
     eslint::max_nested_callbacks,
     eslint::max_params,
     eslint::new_cap,
+    eslint::no_literal_string,
     eslint::no_unassigned_vars,
     eslint::no_extra_bind,
     eslint::no_alert,
