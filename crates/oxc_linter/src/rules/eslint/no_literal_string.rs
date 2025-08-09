@@ -1,3 +1,4 @@
+use std::sync::LazyLock;
 use lazy_regex::Regex;
 use oxc_ast::{
     AstKind,
@@ -23,24 +24,27 @@ fn no_literal_string_diagnostic(span: Span) -> OxcDiagnostic {
         .with_label(span)
 }
 
-fn get_default_excluded_words() -> Vec<Regex> {
+// Cache compiled regexes to avoid recompilation on every call
+static DEFAULT_EXCLUDED_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     vec![
         Regex::new(r"^[0-9!-/:-@\[-`{-~]+$").expect("Invalid regex pattern for special characters"),
         Regex::new(r"^[A-Z_-]+$").expect("Invalid regex pattern for uppercase constants"),
         Regex::new(r"^\p{Emoji}+$").expect("Invalid regex pattern for emojis"),
     ]
-}
+});
 
-// These are the JSX attributes that SHOULD be internationalized when they contain user-facing text
+/// JSX attributes that commonly contain user-facing text and should be internationalized.
+/// These attributes are flagged even on native DOM elements because they display text to users.
 static BLACKLISTED_JSX_ATTRIBUTES: &[&str] = &[
-    "placeholder",
-    "alt",
-    "aria-label",
-    "value", // when used for user-visible values
-    "title",
+    "placeholder",  // Input field placeholder text
+    "alt",          // Image alternative text for accessibility
+    "aria-label",   // Accessibility labels read by screen readers
+    "value",        // When used for user-visible values (not just form data)
+    "title",        // Tooltip text that appears on hover
 ];
 
-// Native DOM tags - attributes on these tags are allowed EXCEPT for blacklisted ones
+/// Native DOM elements where most attributes are allowed (since they're usually presentational).
+/// Only user-facing text attributes (defined in BLACKLISTED_JSX_ATTRIBUTES) are flagged.
 static NATIVE_DOM_TAGS: &[&str] = &[
     "a",
     "abbr",
@@ -166,7 +170,8 @@ static NATIVE_DOM_TAGS: &[&str] = &[
     "wbr",
 ];
 
-// SVG tags - all attributes on SVG tags are allowed
+/// SVG elements where all attributes are allowed since SVG attributes are typically
+/// coordinates, styles, or technical identifiers rather than user-facing text.
 static SVG_TAGS: &[&str] = &[
     "a",
     "animate",
@@ -243,18 +248,17 @@ static SVG_TAGS: &[&str] = &[
     "view",
 ];
 
-fn get_default_excluded_jsx_attributes() -> Vec<String> {
-    vec![
-        "className".to_string(),
-        "styleName".to_string(),
-        "style".to_string(),
-        "type".to_string(),
-        "key".to_string(),
-        "id".to_string(),
-        "width".to_string(),
-        "height".to_string(),
-    ]
-}
+// Static array of excluded JSX attributes to avoid string allocations
+static DEFAULT_EXCLUDED_JSX_ATTRIBUTES: &[&str] = &[
+    "className",
+    "styleName",
+    "style",
+    "type",
+    "key",
+    "id",
+    "width",
+    "height",
+];
 
 // Keep complex patterns as regex, convert simple ones to HashSet
 static SIMPLE_EXCLUDED_CALLEES: &[&str] = &[
@@ -274,7 +278,8 @@ static SIMPLE_EXCLUDED_CALLEES: &[&str] = &[
     "debug",
 ];
 
-fn get_default_excluded_callees() -> Vec<Regex> {
+// Cache compiled regexes for callee patterns to avoid recompilation
+static DEFAULT_EXCLUDED_CALLEES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     vec![
         Regex::new(r"^i18n(ext)?$").expect("Invalid regex for i18n pattern"),
         Regex::new(r"^.*\.addEventListener$").expect("Invalid regex for addEventListener pattern"),
@@ -286,7 +291,7 @@ fn get_default_excluded_callees() -> Vec<Regex> {
         Regex::new(r"^console\.(log|warn|error|info|debug)$")
             .expect("Invalid regex for console methods"),
     ]
-}
+});
 
 #[derive(Debug, Clone)]
 pub struct NoLiteralString {
@@ -374,7 +379,7 @@ impl NoLiteralString {
         }
 
         // Check against excluded word patterns
-        get_default_excluded_words().iter().any(|regex| regex.is_match(trimmed))
+        DEFAULT_EXCLUDED_WORDS.iter().any(|regex| regex.is_match(trimmed))
     }
 
     fn should_skip_jsx_component(component_name: &str) -> bool {
@@ -382,21 +387,41 @@ impl NoLiteralString {
     }
 
     fn should_skip_jsx_attribute(attr_name: &str) -> bool {
-        get_default_excluded_jsx_attributes().contains(&attr_name.to_string())
+        DEFAULT_EXCLUDED_JSX_ATTRIBUTES.contains(&attr_name)
     }
 
+    /// DOM-aware attribute filtering logic for internationalization linting.
+    ///
+    /// This function implements sophisticated filtering based on HTML/SVG semantics:
+    ///
+    /// **SVG Elements**: All attributes are allowed since SVG attributes are typically
+    /// presentational (coordinates, styles, IDs) rather than user-facing text.
+    ///
+    /// **Native DOM Elements**: Most attributes are allowed (className, style, type, etc.)
+    /// but certain attributes that commonly contain user-facing text are blacklisted:
+    /// - placeholder: Input field placeholder text
+    /// - alt: Image alternative text
+    /// - aria-label: Accessibility labels
+    /// - title: Tooltip text
+    /// - value: When used for user-visible values
+    ///
+    /// **Custom Components**: No attributes are automatically allowed since custom
+    /// components may use any prop name for user-facing text. All string literals
+    /// in custom component props should be flagged for review.
+    ///
+    /// This approach minimizes false positives while catching internationalization issues.
     fn is_allowed_dom_attr(tag_name: &str, attr_name: &str) -> bool {
-        // SVG tags: allow all attributes
+        // SVG tags: allow all attributes (coordinates, styles, IDs are not user-facing)
         if SVG_TAGS.contains(&tag_name) {
             return true;
         }
 
-        // Native DOM tags: allow all attributes EXCEPT blacklisted ones
+        // Native DOM tags: allow all attributes EXCEPT blacklisted user-facing ones
         if NATIVE_DOM_TAGS.contains(&tag_name) {
             return !BLACKLISTED_JSX_ATTRIBUTES.contains(&attr_name);
         }
 
-        // Custom components: don't allow any attributes (should be flagged)
+        // Custom components: flag all attributes for review (may contain user-facing text)
         false
     }
 
@@ -406,11 +431,11 @@ impl NoLiteralString {
             return true;
         }
         // Then check regex patterns for complex matches
-        get_default_excluded_callees().iter().any(|regex| regex.is_match(callee_name))
+        DEFAULT_EXCLUDED_CALLEES.iter().any(|regex| regex.is_match(callee_name))
     }
 
-    fn is_inside_excluded_context(node: &AstNode<'_>, ctx: &LintContext<'_>) -> bool {
-        // Check ancestors for excluded contexts
+    /// Common logic for checking excluded contexts with optional JSX attribute handling
+    fn check_excluded_context_common(node: &AstNode<'_>, ctx: &LintContext<'_>, handle_jsx_attr: bool) -> bool {
         for ancestor in ctx.nodes().ancestors(node.id()) {
             match ancestor.kind() {
                 // Skip import/export statements and TypeScript contexts
@@ -421,8 +446,8 @@ impl NoLiteralString {
                 | AstKind::TSLiteralType(_)
                 | AstKind::TSEnumMember(_) => return true,
 
-                // Handle JSX attributes with DOM-aware logic
-                AstKind::JSXAttribute(attr) => {
+                // Handle JSX attributes with DOM-aware logic (only if requested)
+                AstKind::JSXAttribute(attr) if handle_jsx_attr => {
                     let attr_name = match &attr.name {
                         JSXAttributeName::Identifier(ident) => &ident.name,
                         JSXAttributeName::NamespacedName(namespaced) => &namespaced.name.name,
@@ -500,6 +525,10 @@ impl NoLiteralString {
         }
 
         false
+    }
+
+    fn is_inside_excluded_context(node: &AstNode<'_>, ctx: &LintContext<'_>) -> bool {
+        Self::check_excluded_context_common(node, ctx, true)
     }
 
     fn get_callee_name(call: &oxc_ast::ast::CallExpression) -> Option<String> {
@@ -606,50 +635,8 @@ impl NoLiteralString {
     }
 
     fn is_inside_other_excluded_context(node: &AstNode<'_>, ctx: &LintContext<'_>) -> bool {
-        // Check ancestors for excluded contexts (excluding JSX elements which are handled separately for JSX text)
-        for ancestor in ctx.nodes().ancestors(node.id()) {
-            match ancestor.kind() {
-                // Skip import/export statements and TypeScript contexts
-                AstKind::ImportDeclaration(_)
-                | AstKind::ExportAllDeclaration(_)
-                | AstKind::ExportNamedDeclaration(_)
-                | AstKind::TSModuleDeclaration(_)
-                | AstKind::TSLiteralType(_)
-                | AstKind::TSEnumMember(_) => return true,
-
-                // Skip function calls to excluded callees
-                AstKind::CallExpression(call) => {
-                    if let Some(callee_name) = Self::get_callee_name(call) {
-                        if Self::should_skip_callee(&callee_name) {
-                            return true;
-                        }
-                    }
-                }
-
-                // Skip object literal properties
-                AstKind::ObjectProperty(prop) => {
-                    if let Some(key_name) = Self::get_property_key_name(&prop.key) {
-                        // Default behavior - check if it's uppercase constant
-                        if key_name.chars().all(|c| c.is_uppercase() || c == '_') {
-                            return true;
-                        }
-                    }
-                }
-
-                // Skip constant-like variable declarations
-                AstKind::VariableDeclarator(declarator) => {
-                    if let Some(id_name) = Self::get_binding_identifier_name(&declarator.id) {
-                        if id_name.chars().all(|c| c.is_uppercase() || c == '_') {
-                            return true;
-                        }
-                    }
-                }
-
-                _ => {}
-            }
-        }
-
-        false
+        // Use common logic but exclude JSX attribute handling for JSX text
+        Self::check_excluded_context_common(node, ctx, false)
     }
 
     fn check_template_literal(
@@ -735,6 +722,54 @@ fn test() {
         ("<div className='container'>content</div>", None),
     ];
 
-    // Test default configuration
-    Tester::new(NoLiteralString::NAME, NoLiteralString::PLUGIN, pass, fail).test_and_snapshot();
+    // Additional test cases for different modes and edge cases
+    let mut extended_pass = pass;
+    extended_pass.extend(vec![
+        // jsx-only mode: Regular string literals should pass
+        ("const message = 'Hello World';", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        ("console.log('Debug message');", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        ("<input type='text' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        
+        // all mode: Only constants and excluded functions should pass
+        ("const API_URL = 'https://api.example.com';", Some(serde_json::json!({ "mode": "all" }))),
+        ("console.log('Debug message');", Some(serde_json::json!({ "mode": "all" }))),
+        ("const version = '1.0.0';", Some(serde_json::json!({ "mode": "all" }))),
+        ("const emoji = '🚀';", Some(serde_json::json!({ "mode": "all" }))),
+        
+        // Template literals with valid patterns
+        ("const msg = `${API_VERSION}_${BUILD}`;", Some(serde_json::json!({ "should-validate-template": true }))),
+        ("const path = `/${endpoint}`;", Some(serde_json::json!({ "should-validate-template": true }))),
+        ("console.log(`Debug info: ${value}`);", Some(serde_json::json!({ "should-validate-template": true }))),
+        
+        // SVG and edge cases
+        ("<svg><circle r='5' cx='10' cy='20' /></svg>", None),
+        ("<svg><rect width='100' height='50' /></svg>", None),
+        ("<div><Trans>Hello World</Trans></div>", None),
+        ("const API_Key = 'sk-1234567890';", None),
+    ]);
+
+    let mut extended_fail = fail;
+    extended_fail.extend(vec![
+        // jsx-only mode failures
+        ("<div>Hello World</div>", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        ("<CustomComponent placeholder='Enter text' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        ("<MyComponent placeholder='Enter your name' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        ("<CustomInput title='Field description' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        
+        // all mode failures
+        ("const message = 'Hello World';", Some(serde_json::json!({ "mode": "all" }))),
+        ("<div>Hello World</div>", Some(serde_json::json!({ "mode": "all" }))),
+        ("const greeting = \"Welcome to our app\";", Some(serde_json::json!({ "mode": "all" }))),
+        ("alert('Important message');", Some(serde_json::json!({ "mode": "all" }))),
+        
+        // Template literal failures
+        ("const msg = `Hello ${name}`;", Some(serde_json::json!({ "should-validate-template": true }))),
+        ("const greeting = `Welcome to our app`;", Some(serde_json::json!({ "should-validate-template": true }))),
+        ("const text = `Please enter your ${field}`;", Some(serde_json::json!({ "should-validate-template": true }))),
+        
+        // Edge case failures (JSX text content in jsx-text-only mode)
+        ("<div><section><p>User visible text</p></section></div>", None),
+    ]);
+
+    Tester::new(NoLiteralString::NAME, NoLiteralString::PLUGIN, extended_pass, extended_fail).test_and_snapshot();
 }

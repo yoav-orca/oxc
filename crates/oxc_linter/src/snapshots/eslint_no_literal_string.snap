@@ -21,3 +21,87 @@ source: crates/oxc_linter/src/tester.rs
    ·                            ───────
    ╰────
   help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:6]
+ 1 │ <div>Hello World</div>
+   ·      ───────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:30]
+ 1 │ <CustomComponent placeholder='Enter text' />
+   ·                              ────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:26]
+ 1 │ <MyComponent placeholder='Enter your name' />
+   ·                          ─────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:20]
+ 1 │ <CustomInput title='Field description' />
+   ·                    ───────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:17]
+ 1 │ const message = 'Hello World';
+   ·                 ─────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:6]
+ 1 │ <div>Hello World</div>
+   ·      ───────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:18]
+ 1 │ const greeting = "Welcome to our app";
+   ·                  ────────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:7]
+ 1 │ alert('Important message');
+   ·       ───────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:14]
+ 1 │ const msg = `Hello ${name}`;
+   ·              ──────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:19]
+ 1 │ const greeting = `Welcome to our app`;
+   ·                   ──────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:15]
+ 1 │ const text = `Please enter your ${field}`;
+   ·               ──────────────────
+   ╰────
+  help: Replace literal string with internationalization function
+
+  ⚠ eslint(no-literal-string): Literal string found
+   ╭─[no_literal_string.tsx:1:18]
+ 1 │ <div><section><p>User visible text</p></section></div>
+   ·                  ─────────────────
+   ╰────
+  help: Replace literal string with internationalization function
