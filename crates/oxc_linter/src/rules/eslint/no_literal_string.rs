@@ -511,11 +511,26 @@ impl NoLiteralString {
                     }
                 }
 
-                // Skip constant-like variable declarations
+                // Skip constant-like variable declarations, but only for direct string assignments
                 AstKind::VariableDeclarator(declarator) => {
                     if let Some(id_name) = Self::get_binding_identifier_name(&declarator.id) {
                         if id_name.chars().all(|c| c.is_uppercase() || c == '_') {
-                            return true;
+                            // Only exclude direct string literal assignments, not function/component bodies
+                            if let Some(init) = &declarator.init {
+                                match init {
+                                    // Only exclude direct string assignments: const API_URL = "value"
+                                    oxc_ast::ast::Expression::StringLiteral(lit) => {
+                                        // Check if the current node is this exact string literal
+                                        if let AstKind::StringLiteral(current_lit) = node.kind() {
+                                            if lit.span == current_lit.span {
+                                                return true;
+                                            }
+                                        }
+                                    }
+                                    // Don't exclude content inside functions/arrow functions/JSX assigned to uppercase names
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                 }
@@ -735,6 +750,9 @@ fn test() {
         ("console.log('Debug message');", Some(serde_json::json!({ "mode": "all" }))),
         ("const version = '1.0.0';", Some(serde_json::json!({ "mode": "all" }))),
         ("const emoji = '🚀';", Some(serde_json::json!({ "mode": "all" }))),
+        // all mode: Uppercase constants should still be excluded even with same names as components
+        ("const SSO = 'single-sign-on';", Some(serde_json::json!({ "mode": "all" }))),
+        ("const API_CONFIG = 'api-configuration';", Some(serde_json::json!({ "mode": "all" }))),
         
         // Template literals with valid patterns
         ("const msg = `${API_VERSION}_${BUILD}`;", Some(serde_json::json!({ "should-validate-template": true }))),
@@ -746,6 +764,11 @@ fn test() {
         ("<svg><rect width='100' height='50' /></svg>", None),
         ("<div><Trans>Hello World</Trans></div>", None),
         ("const API_Key = 'sk-1234567890';", None),
+        
+        // Uppercase constant assignments should be excluded (the fix)
+        ("const SSO_CONFIG = 'sso-enabled';", None),
+        ("const API_ENDPOINT = 'https://api.example.com';", None),
+        ("const DEBUG_MODE = 'development';", None),
     ]);
 
     let mut extended_fail = fail;
@@ -755,12 +778,17 @@ fn test() {
         ("<CustomComponent placeholder='Enter text' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
         ("<MyComponent placeholder='Enter your name' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
         ("<CustomInput title='Field description' />", Some(serde_json::json!({ "mode": "jsx-only" }))),
+        // jsx-only mode: uppercase components should still flag JSX content
+        ("const SSO_COMPONENT = () => <div>SSO Settings</div>;", Some(serde_json::json!({ "mode": "jsx-only" }))),
         
         // all mode failures
         ("const message = 'Hello World';", Some(serde_json::json!({ "mode": "all" }))),
         ("<div>Hello World</div>", Some(serde_json::json!({ "mode": "all" }))),
         ("const greeting = \"Welcome to our app\";", Some(serde_json::json!({ "mode": "all" }))),
         ("alert('Important message');", Some(serde_json::json!({ "mode": "all" }))),
+        // all mode: uppercase components should still flag JSX content AND non-constant strings
+        ("const SSO_PANEL = () => <div>Configure SSO</div>;", Some(serde_json::json!({ "mode": "all" }))),
+        ("const SETTINGS = { name: 'SSO Settings' };", Some(serde_json::json!({ "mode": "all" }))),
         
         // Template literal failures
         ("const msg = `Hello ${name}`;", Some(serde_json::json!({ "should-validate-template": true }))),
@@ -769,6 +797,16 @@ fn test() {
         
         // Edge case failures (JSX text content in jsx-text-only mode)
         ("<div><section><p>User visible text</p></section></div>", None),
+        
+        // CRITICAL: Components with uppercase names should still flag JSX text (regression test for the bug)
+        ("const SSO = () => <div>Configure SSO settings</div>;", None),
+        ("const API_COMPONENT = () => <p>Enter API credentials</p>;", None),
+        ("const CONFIG_PANEL = () => <span>Configuration panel</span>;", None),
+        ("const UPPERCASE_COMPONENT = ({ title }) => <div>{title}<p>Some user text</p></div>;", None),
+        
+        // Complex nested cases that triggered the original bug
+        ("const SSO = ({ store }) => <ConfigBlock title='SSO' description={<>Enable SSO configuration</>} />;", None),
+        ("const API_HANDLER = () => { return <div><h1>API Settings</h1><p>Configure your API</p></div>; };", None),
     ]);
 
     Tester::new(NoLiteralString::NAME, NoLiteralString::PLUGIN, extended_pass, extended_fail).test_and_snapshot();
